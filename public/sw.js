@@ -1,6 +1,6 @@
 // Service worker: guarda a "casca" do app para abrir rápido e funcionar com sinal fraco.
 // Os dados (login e banco) vêm do Firebase, que tem o próprio cache.
-const VERSAO = 'siscautela-v11';
+const VERSAO = 'siscautela-v12';
 const CASCA = [
   './',
   'index.html',
