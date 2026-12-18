@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Regras de segurança do SisCautela EsFO — versão 0.7 (cautela em duas etapas, reservas e botão de emergência)
+// Regras de segurança do SisCautela EsFO — versão 1.0 (turmas e pelotões, cautela em duas etapas, reservas e botão de emergência)
 // Princípio: tudo é bloqueado, exceto o que está liberado abaixo.
 // A ponte do Drive (Apps Script da conta do sistema) grava com a autorização da própria conta,
 // sem passar por estas regras. Os campos que só ela grava ficam bloqueados para o app.
@@ -74,7 +74,18 @@ service cloud.firestore {
         && d.curso in ['CFO', 'CHOE', 'OFICIAL']
         // Oficial do quadro informa o posto; cadete e aluno não
         && (d.curso == 'OFICIAL' ? d.get('posto', '') in ['Asp Of', '2º Ten', '1º Ten', 'Cap', 'Maj', 'Ten Cel', 'Cel'] : !('posto' in d))
-        && d.turma is string && d.turma.size() >= 1 && d.turma.size() <= 40;
+        // Oficial informa a função (texto); cadete e aluno escolhem turma ativa do curso e pelotão
+        && (d.curso == 'OFICIAL'
+            ? texto(d.get('turma', ''), 1, 40) && !('turmaId' in d) && !('pelotao' in d)
+            : !('turma' in d) && d.get('pelotao', '') in pelotoes() && turmaAberta(d.get('turmaId', ''), d.curso));
+    }
+    function pelotoes() {
+      return ['Alfa', 'Bravo', 'Charlie', 'Delta'];
+    }
+    function turmaAberta(id, curso) {
+      return id is string && id.size() > 0
+        && get(/databases/$(database)/documents/turmas/$(id)).data.situacao == 'ativa'
+        && get(/databases/$(database)/documents/turmas/$(id)).data.curso == curso;
     }
 
     // ---------- usuários ----------
@@ -87,7 +98,7 @@ service cloud.firestore {
       allow create: if emailConfirmado()
         && uid == request.auth.uid
         && request.resource.data.keys().hasOnly(
-             ['numero', 'nomeGuerra', 'curso', 'posto', 'turma', 'email', 'perfil', 'situacao', 'criadoEm'])
+             ['numero', 'nomeGuerra', 'curso', 'posto', 'turma', 'turmaId', 'pelotao', 'email', 'perfil', 'situacao', 'criadoEm'])
         && dadosValidos(request.resource.data)
         && request.resource.data.email == request.auth.token.email.lower()
         && request.resource.data.perfil == 'usuario'
@@ -97,7 +108,31 @@ service cloud.firestore {
       // Enquanto pendente, o próprio militar pode corrigir os seus dados.
       allow update: if logado() && uid == request.auth.uid
         && resource.data.situacao == 'pendente'
-        && mudou().hasOnly(['numero', 'nomeGuerra', 'curso', 'posto', 'turma'])
+        && mudou().hasOnly(['numero', 'nomeGuerra', 'curso', 'posto', 'turma', 'turmaId', 'pelotao'])
+        && dadosValidos(request.resource.data);
+
+      // Ativo troca o próprio pelotão; a troca fica registrada (quando e qual era o anterior).
+      allow update: if ativo() && uid == request.auth.uid
+        && resource.data.get('turmaId', null) is string
+        && mudou().hasOnly(['pelotao', 'pelotaoAnterior', 'pelotaoEm'])
+        && request.resource.data.pelotao in pelotoes()
+        && request.resource.data.pelotaoAnterior == resource.data.pelotao
+        && request.resource.data.pelotaoEm == request.time;
+
+      // Cadastro antigo (turma em texto livre): o próprio militar escolhe a turma uma única vez.
+      allow update: if ativo() && uid == request.auth.uid
+        && resource.data.curso != 'OFICIAL'
+        && resource.data.get('turmaId', null) == null
+        && mudou().hasOnly(['turma', 'turmaId', 'pelotao', 'pelotaoEm'])
+        && request.resource.data.pelotaoEm == request.time
+        && dadosValidos(request.resource.data);
+
+      // Gestão corrige os dados de outra pessoa (nome, número, curso, turma). Gestor só de usuário/conferente.
+      allow update: if gestao() && uid != request.auth.uid
+        && mudou().hasOnly(['numero', 'nomeGuerra', 'curso', 'posto', 'turma', 'turmaId', 'pelotao', 'corrigidoPor', 'corrigidoEm'])
+        && (souAdmin() || resource.data.perfil in ['usuario', 'conferente'])
+        && request.resource.data.corrigidoPor == request.auth.uid
+        && request.resource.data.corrigidoEm == request.time
         && dadosValidos(request.resource.data);
 
       // Ativo pode informar o próprio telefone (contato em caso de atraso).
@@ -132,6 +167,28 @@ service cloud.firestore {
             || (resource.data.perfil in ['usuario', 'conferente']
                 && request.resource.data.perfil in ['usuario', 'conferente']));
 
+      allow delete: if false;
+    }
+
+    // ---------- turmas ----------
+    // O ano é da turma: passar a turma de ano muda todos os militares dela de uma vez.
+    match /turmas/{id} {
+      function turmaValida(d) {
+        return d.keys().hasOnly(['curso', 'ano', 'anos', 'sufixo', 'proxima', 'situacao', 'atualizadoPor', 'atualizadoEm'])
+          && ((d.curso == 'CFO' && d.ano is int && d.anos is int && d.ano >= 1 && d.ano <= d.anos && d.anos in [2, 3])
+              || (d.curso == 'CHOE' && d.ano == null && d.anos == null))
+          && d.sufixo in ['', '1', '2']
+          && (d.proxima == null || (d.proxima is string && d.proxima.matches('^20[0-9]{2}-(0[1-9]|1[0-2])$')))
+          && d.situacao in ['ativa', 'encerrada']
+          && d.atualizadoPor == request.auth.uid
+          && d.atualizadoEm == request.time;
+      }
+      // Quem confirmou o e-mail já precisa ver a lista para se cadastrar
+      allow read: if emailConfirmado();
+      allow create: if gestao() && turmaValida(request.resource.data) && request.resource.data.situacao == 'ativa';
+      allow update: if gestao() && turmaValida(request.resource.data)
+        && resource.data.situacao == 'ativa'
+        && request.resource.data.curso == resource.data.curso;
       allow delete: if false;
     }
 
@@ -259,7 +316,7 @@ service cloud.firestore {
       allow read: if ativo() && (resource.data.userId == request.auth.uid || acompanha());
 
       allow create: if ativo()
-        && request.resource.data.keys().hasOnly(['seq', 'numero', 'vtrId', 'vtrPrefixo', 'userId', 'userNome',
+        && request.resource.data.keys().hasOnly(['seq', 'numero', 'vtrId', 'vtrPrefixo', 'userId', 'userNome', 'userTurma',
              'missao', 'justificativa', 'saida', 'previsao', 'kmSaida', 'combSaida', 'divergenciaKm',
              'assinaturaSaida', 'situacao', 'etapa', 'emergencia'])
         && request.resource.data.userId == request.auth.uid
@@ -269,6 +326,7 @@ service cloud.firestore {
         && request.resource.data.numero is string && request.resource.data.numero.matches('^C-[0-9]{4,}$')
         && getAfter(/databases/$(database)/documents/contadores/cautelas).data.ultimo == request.resource.data.seq
         && texto(request.resource.data.userNome, 2, 60)
+        && textoOuNulo(request.resource.data.get('userTurma', null), 80)
         && texto(request.resource.data.missao, 3, 150)
         && textoOuNulo(request.resource.data.justificativa, 150)
         && request.resource.data.saida == request.time
