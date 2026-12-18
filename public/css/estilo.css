@@ -72,6 +72,16 @@ main {
 .tela.ativa { display: block; }
 .estreita { max-width: 520px; margin: 0 auto; }
 
+/* ---------- rodapé: versão e desenvolvedor (em todas as telas) ---------- */
+.rodape {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px;
+  padding: 14px 16px calc(16px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--borda); text-align: center; font-size: .82rem; color: var(--texto-suave);
+}
+.rodape b { font-weight: 600; color: var(--texto); }
+body { display: flex; flex-direction: column; }
+main { flex: 1 0 auto; width: 100%; }
+
 h1, h2, h3 { font-family: var(--fonte-num); font-weight: 600; line-height: 1.1; margin: 0; letter-spacing: .01em; }
 h1 { font-size: 1.9rem; margin-bottom: 10px; }
 h2 { font-size: 1.4rem; }
