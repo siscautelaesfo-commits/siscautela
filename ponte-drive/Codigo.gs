@@ -16,7 +16,7 @@
  * Instalação e configuração: LEIAME.md.
  */
 
-const VERSAO = '1.3.0';
+const VERSAO = '1.4.0';
 
 const CFG = {
   FUSO: 'America/Sao_Paulo',
@@ -34,7 +34,7 @@ const CFG = {
   COPIA_COMPLETA_DIAS: 27,           // cópia completa a cada 4 semanas; nas outras, só o que pode ter mudado
   COPIA_JANELA_DIAS: 35,             // na cópia semanal: cautelas, reservas e abastecimentos dos últimos 35 dias
   COPIA_PARCIAL: { cautelas: 'saida', reservas: 'fim', abastecimentos: 'em' },
-  COLECOES: ['viaturas', 'usuarios', 'cautelas', 'avarias', 'abastecimentos', 'reservas', 'emergencias', 'log'],
+  COLECOES: ['viaturas', 'usuarios', 'cautelas', 'avarias', 'abastecimentos', 'reservas', 'emergencias', 'turmas', 'log'],
   DISPOSITIVO: 'esfo01',            // claviculário (canal claviculario/esfo01 no Realtime Database)
   EMERGENCIA_PRAZO_MIN: 120,         // abertura pelo botão de emergência sem registro no app: novo aviso à gestão
   RESERVA_TOLERANCIA_MIN: 30,        // reserva não retirada 30 min depois do início cai (não comparecimento)
@@ -361,7 +361,7 @@ function gerarTermo_(c) {
     const assin = function (s) { return s ? (s.metodo === 'senha' ? 'Senha pessoal' : 'Biometria do celular') + ' em ' + dataHora_(s.em) : '—'; };
     const pares = [
       ['Viatura', prefixo + ' · ' + (v.modelo || '') + ' · placa ' + (v.placa || '')],
-      ['Militar', nomeDe_(usuario) + ' · ' + (usuario.curso === 'OFICIAL' ? 'Oficial' : usuario.curso || '') + ' · ' + (usuario.turma || usuario.pelotao || '')],
+      ['Militar', nomeDe_(usuario) + ' · ' + (c.userTurma || [usuario.curso === 'OFICIAL' ? 'Oficial' : usuario.curso, usuario.turma].filter(Boolean).join(' · '))],
       ['Missão', c.missao || '—'],
     ];
     if (c.emergencia) {
