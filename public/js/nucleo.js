@@ -13,6 +13,7 @@ export const db = getFirestore(app);
 export const estado = {
   eu: null,          // meu cadastro (usuarios/{uid}) + uid
   viaturas: [],      // todas as viaturas
+  turmas: [],        // turmas dos cursos (ativas e encerradas)
 };
 const ouvintes = {};
 export function ouvir(evento, fn) {
@@ -115,6 +116,15 @@ export const inicioDia = (iso) => new Date(iso + 'T00:00').getTime();
 export const POSTOS = ['Asp Of', '2º Ten', '1º Ten', 'Cap', 'Maj', 'Ten Cel', 'Cel'];
 export const CURSOS = { CFO: 'CFO', CHOE: 'CHOE', OFICIAL: 'Oficial' };
 export const posto = (u) => (u?.curso === 'OFICIAL' ? (u.posto || 'Of') : u?.curso === 'CHOE' ? 'Al Of' : 'Cad.');
+
+// Turma: "1º CFO /1", "3º CFO", "CHOE". O militar guarda turmaId + pelotão; o ano vem da turma.
+// Oficial guarda a função em `turma`; cadastro antigo tem só o texto livre.
+export const PELOTOES = ['Alfa', 'Bravo', 'Charlie', 'Delta'];
+export const nomeTurma = (t) => (t ? `${t.ano ? t.ano + 'º ' : ''}${t.curso}${t.sufixo ? ' /' + t.sufixo : ''}` : '—');
+export const turmaDe = (u) => estado.turmas.find((t) => t.id === u?.turmaId);
+export const turmaTexto = (u) => (u?.turmaId ? `${nomeTurma(turmaDe(u))} · Pel ${u.pelotao || '—'}` : u?.turma || '');
+// Como aparece ao lado do nome: "1º CFO /1 · Pel Alfa" ou "Oficial · Cap · Coordenação do CFO"
+export const lotacao = (u) => (u?.curso === 'OFICIAL' ? `Oficial · ${u.posto || ''} · ${u.turma || ''}` : u?.turmaId ? turmaTexto(u) : `${u?.curso || ''} · ${u?.turma || ''}`);
 export const nomeMilitar = (u) => (u ? `${posto(u)} ${u.nomeGuerra || ''}`.trim() : '—');
 
 // ---------- regras de negócio ----------

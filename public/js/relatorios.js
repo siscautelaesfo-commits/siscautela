@@ -174,7 +174,7 @@ async function fotoDataUrl(reg) {
 
 export async function modeloTermo(c) {
   const v = estado.viaturas.find((x) => x.id === c.vtrId) || { prefixo: c.vtrPrefixo, modelo: '', placa: '' };
-  const pares = [['Viatura', `${v.prefixo} · ${v.modelo || ''}${v.placa ? ' · placa ' + v.placa : ''}`], ['Militar', c.userNome], ['Missão', c.missao]];
+  const pares = [['Viatura', `${v.prefixo} · ${v.modelo || ''}${v.placa ? ' · placa ' + v.placa : ''}`], ['Militar', c.userNome + (c.userTurma ? ' · ' + c.userTurma : '')], ['Missão', c.missao]];
   if (c.emergencia) {
     const x = registroDe(c.emergencia);
     pares.push(['Abertura de emergência', `porta aberta pelo botão do claviculário${x ? ` ${dataBR(x.em)} às ${hora(x.em)}` : ''}; cautela registrada depois no app`]);
@@ -414,7 +414,7 @@ export function abrirDetalheCautela(c) {
   const soChave = c.etapa === 'chave';
   const m = abrirModal(`<div class="linha separa"><h2>Cautela ${esc(c.numero)}</h2>${selo(st, stTxt)}</div>
     <div class="linha">${chaveiro(v)}${placa(v.placa)}<span class="suave">${esc(v.modelo)}</span></div>
-    <dl class="kv"><dt>Militar</dt><dd>${esc(c.userNome)}</dd><dt>Missão</dt><dd>${esc(c.missao)}</dd>
+    <dl class="kv"><dt>Militar</dt><dd>${esc(c.userNome)}${c.userTurma ? ' · ' + esc(c.userTurma) : ''}</dd><dt>Missão</dt><dd>${esc(c.missao)}</dd>
     ${c.justificativa ? `<dt>Fora da ordem</dt><dd>${esc(c.justificativa)}</dd>` : ''}
     <dt>${c.vistoriaEm || c.etapa === 'chave' ? 'Chave retirada' : 'Saída'}</dt><dd>${dataHora(c.saida)}${c.kmSaida != null && !c.vistoriaEm ? ` · ${km(c.kmSaida)} km · ${combMini(c.combSaida)}` : ''}</dd>
     ${c.vistoriaEm ? `<dt>Vistoria</dt><dd>${dataHora(c.vistoriaEm)} · ${km(c.kmSaida)} km · ${combMini(c.combSaida)}</dd>` : c.etapa === 'chave' && c.situacao === 'aberta' ? '<dt>Vistoria</dt><dd>ainda não feita</dd>' : ''}

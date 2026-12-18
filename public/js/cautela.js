@@ -4,7 +4,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/13.1.0/firebase-firestore.js';
 import {
   db, estado, ouvir, $, mostrar, telaAtual, mensagem, traduzirErro, abrirModal, fecharModal,
-  esc, ms, km, hora, dataHora, duracao, nomeMilitar, COMB, FOTOS, MOTIVOS, ATRASO_MIN, KM_ALERTA,
+  esc, ms, km, hora, dataHora, duracao, nomeMilitar, lotacao, COMB, FOTOS, MOTIVOS, ATRASO_MIN, KM_ALERTA,
   numeroCautela, estaAtrasada, disponiveis, porPrioridade, statusViatura, chaveiro, placa, figura, selo, combMini, ICONE, SITUACOES, situacaoCautela
 } from './nucleo.js';
 import { assinar } from './assinatura.js';
@@ -455,6 +455,7 @@ async function montarCautela(tx, r, v, assinatura) {
   const foraDaOrdem = r.vtrId !== r.sugerida ? (r.motivo === 'Outro motivo' ? r.motivoTxt.trim() : r.motivo) : null;
   const cautela = {
     seq, numero: numeroCautela(seq), vtrId: v.id, vtrPrefixo: v.prefixo, userId: estado.eu.uid, userNome: nomeMilitar(estado.eu),
+    userTurma: lotacao(estado.eu).slice(0, 80),   // turma, ano e pelotão da época
     missao: r.missao.trim(), justificativa: foraDaOrdem,
     saida: serverTimestamp(), previsao: Timestamp.fromDate(new Date(r.previsao)),
     assinaturaSaida: { metodo: assinatura.metodo, em: serverTimestamp() }, situacao: 'aberta', etapa: 'chave',

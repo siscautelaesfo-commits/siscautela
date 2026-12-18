@@ -9,12 +9,15 @@ import {
 } from 'https://www.gstatic.com/firebasejs/13.1.0/firebase-firestore.js';
 import { VIATURAS_INICIAIS } from './viaturas-iniciais.js';
 import {
-  auth, db, estado, avisar, ouvir, $, mostrar, telaAtual, mensagem, traduzirErro, ehGestao, acompanha, SITUACOES, posto, POSTOS, CURSOS
+  auth, db, estado, avisar, ouvir, $, mostrar, telaAtual, mensagem, traduzirErro, ehGestao, acompanha, SITUACOES, posto, POSTOS, CURSOS, PELOTOES, lotacao
 } from './nucleo.js';
 import { iniciarCautelas, pararCautelas, telasCautela } from './cautela.js';
 import { sincronizarMembros, pararClaviculario } from './claviculario.js';
 import { iniciarReservas, pararReservas, telasReserva } from './reservas.js';
 import { iniciarEmergencias, pararEmergencias } from './emergencia.js';
+import {
+  iniciarTurmas, pararTurmas, turmasAtivas, turmaVencida, opcoesTurma, opcoesPelotao, renderizarTurmas, abrirMeusDados, corrigirDados, trocaPelotao
+} from './turmas.js';
 import { iniciarPainel, pararPainel, telasPainel } from './painel.js';
 
 const PERFIS = {
@@ -50,34 +53,55 @@ function lerDados(form) {
   const d = {
     numero: String(form.numero.value || '').replace(/\D/g, ''),
     nomeGuerra: String(form.nomeGuerra.value || '').trim().replace(/\s+/g, ' '),
-    curso: form.curso.value,
-    turma: String(form.turma.value || '').trim().replace(/\s+/g, ' ')
+    curso: form.curso.value
   };
-  if (d.curso === 'OFICIAL') d.posto = form.posto.value;   // só o oficial do quadro tem posto
+  // Oficial informa posto e função; cadete e aluno, turma e pelotão (só depois de confirmar o e-mail)
+  if (d.curso === 'OFICIAL') {
+    d.posto = form.posto.value;
+    d.turma = String(form.turma.value || '').trim().replace(/\s+/g, ' ');
+  } else if (form.turmaId) {
+    d.turmaId = form.turmaId.value;
+    d.pelotao = form.pelotao.value;
+  }
   return d;
 }
 
-// Oficial do quadro: mostra o posto e troca "Turma / pelotão" por "Função ou seção"
+// Oficial do quadro: posto e função. Cadete e aluno: turma e pelotão, escolhidos em lista.
 function ajustarCurso(form) {
   const oficial = form.curso.value === 'OFICIAL';
-  form.querySelector('[data-so-oficial]').hidden = !oficial;
+  form.querySelectorAll('[data-so-oficial]').forEach((el) => { el.hidden = !oficial; });
   form.posto.required = oficial;
-  form.querySelector('[data-rotulo-turma]').textContent = oficial ? 'Função ou seção' : 'Turma / pelotão';
-  form.turma.placeholder = oficial ? 'Ex.: Coordenação do CFO' : 'Ex.: 1º Pel Alfa';
+  if (!form.turmaId) return;
+  const aluno = !!form.curso.value && !oficial;
+  form.querySelectorAll('[data-so-aluno]').forEach((el) => { el.hidden = !aluno; });
+  if (!aluno) return;
+  form.turmaId.innerHTML = opcoesTurma(form.curso.value, form.turmaId.value);
+  if (form.pelotao.options.length < 2) form.pelotao.innerHTML = opcoesPelotao();
+  form.querySelector('[data-sem-turma]').hidden = turmasAtivas(form.curso.value).length > 0;
 }
+ouvir('turmas', () => {
+  ajustarCurso($('#form-completar'));
+  if (!eu) return;
+  if (eu.situacao === 'pendente') return mostrarFicha();
+  if (eu.situacao !== 'ativo') return;
+  textosInicio();
+  atualizarContagens();
+  if (telaAtual() === 'tela-gestao') renderizarLista();
+});
 ['#form-primeiro-acesso', '#form-completar'].forEach((sel) => {
   const f = document.querySelector(sel);
   f?.curso.addEventListener('change', () => ajustarCurso(f));
   f?.addEventListener('reset', () => setTimeout(() => ajustarCurso(f)));
 });
-const cursoTexto = (u) => (u.curso === 'OFICIAL' ? `Oficial · ${u.posto || ''}`.trim() : u.curso || '');
 
-function validarDados(d) {
+function validarDados(d, completo) {
   if (!/^\d{1,10}$/.test(d.numero)) return 'Informe o número (somente dígitos).';
   if (d.nomeGuerra.length < 2 || d.nomeGuerra.length > 40) return 'Informe o nome de guerra.';
   if (!Object.keys(CURSOS).includes(d.curso)) return 'Selecione o curso.';
   if (d.curso === 'OFICIAL' && !POSTOS.includes(d.posto)) return 'Selecione o posto.';
-  if (d.turma.length < 1 || d.turma.length > 40) return d.curso === 'OFICIAL' ? 'Informe a função ou seção.' : 'Informe a turma ou pelotão.';
+  if (d.curso === 'OFICIAL') return d.turma.length < 1 || d.turma.length > 40 ? 'Informe a função ou seção.' : null;
+  if (completo && !d.turmaId) return 'Selecione a turma.';
+  if (completo && !PELOTOES.includes(d.pelotao)) return 'Selecione o pelotão.';
   return null;
 }
 
@@ -123,6 +147,7 @@ function pararTudo() {
   pararClaviculario();
   pararReservas();
   pararEmergencias();
+  pararTurmas();
   eu = null; usuarios = []; viaturas = [];
   estado.eu = null; estado.viaturas = [];
 }
@@ -143,6 +168,8 @@ function rotear(user) {
     $('#email-verificar').textContent = user.email;
     return mostrar('tela-verificar');
   }
+
+  iniciarTurmas();   // o cadastro e o nome da turma dependem da lista
 
   // Acompanha o meu cadastro em tempo real: quando o gestor aprovar, a tela muda sozinha.
   pararMeuDoc = onSnapshot(doc(db, 'usuarios', user.uid), (snap) => {
@@ -182,16 +209,22 @@ function mostrarFicha() {
   const dl = criar('dl', {},
     criar('dt', { texto: 'Nome de guerra' }), criar('dd', { texto: eu.nomeGuerra }),
     criar('dt', { texto: 'Número' }), criar('dd', { texto: eu.numero }),
-    criar('dt', { texto: eu.curso === 'OFICIAL' ? 'Posto e função' : 'Curso e turma' }), criar('dd', { texto: `${cursoTexto(eu)} · ${eu.turma}` }),
+    criar('dt', { texto: eu.curso === 'OFICIAL' ? 'Posto e função' : 'Turma e pelotão' }), criar('dd', { texto: lotacao(eu) }),
     criar('dt', { texto: 'E-mail' }), criar('dd', { texto: eu.email })
   );
   $('#ficha-aguardando').replaceChildren(dl);
 }
 
-function montarInicio() {
+function textosInicio() {
   $('#saudacao').textContent = `Olá, ${posto(eu)} ${eu.nomeGuerra}`;
   $('#info-usuario').textContent =
-    `${cursoTexto(eu)} · ${eu.turma} · nº ${eu.numero} · ${PERFIS[eu.perfil] || eu.perfil}`;
+    `${lotacao(eu)} · nº ${eu.numero} · ${PERFIS[eu.perfil] || eu.perfil}`;
+  const falta = eu.curso !== 'OFICIAL' && !eu.turmaId;
+  $('#resumo-dados').textContent = falta ? 'Informe sua turma e seu pelotão' : eu.curso === 'OFICIAL' ? 'Posto, função e e-mail' : 'Turma, pelotão e e-mail';
+}
+
+function montarInicio() {
+  textosInicio();
   $('#cartao-gestao').hidden = !ehGestao();
   $('#cartao-painel').hidden = !acompanha();
   if (ehGestao() && !pararPendentes) iniciarPendentes();
@@ -298,7 +331,7 @@ $('#form-completar').addEventListener('submit', async (e) => {
   const user = auth.currentUser;
   if (!user) return mostrar('tela-login');
   const dados = lerDados(f);
-  const problema = validarDados(dados);
+  const problema = validarDados(dados, true);
   if (problema) return mensagem(problema, true);
   travar(f, true);
   try {
@@ -319,6 +352,8 @@ $('#form-completar').addEventListener('submit', async (e) => {
     travar(f, false);
   }
 });
+
+$('#cartao-dados').addEventListener('click', abrirMeusDados);
 
 // ---------- gestão de usuários ----------
 $('#cartao-gestao').addEventListener('click', () => { if (!pararColecao) iniciarGestao(); renderizarLista(); mostrar('tela-gestao'); });
@@ -360,9 +395,12 @@ function atualizarContagens() {
   usuarios.forEach((u) => { cont[categoria(u)]++; });
   if (!pararColecao) cont.pendente = qtdPendentes;   // lista completa ainda não carregada
   for (const k of Object.keys(cont)) $(`#cont-${k}`).textContent = cont[k] ? `(${cont[k]})` : '';
-  $('#resumo-gestao').textContent = cont.pendente
-    ? `${cont.pendente} cadastro${cont.pendente > 1 ? 's' : ''} aguardando aprovação`
-    : 'Aprovar cadastros e desativar contas';
+  const vencidas = turmasAtivas().filter(turmaVencida).length;
+  $('#cont-turmas').textContent = vencidas ? `(${vencidas})` : '';
+  $('#resumo-gestao').textContent = [
+    cont.pendente && `${cont.pendente} cadastro${cont.pendente > 1 ? 's' : ''} aguardando aprovação`,
+    vencidas && `${vencidas} turma${vencidas > 1 ? 's' : ''} na data de mudar de ano ou encerrar`
+  ].filter(Boolean).join(' · ') || 'Aprovar cadastros, turmas e contas';
 }
 
 // Gestor só mexe em usuário/conferente; admin mexe em todos. Ninguém mexe em si mesmo.
@@ -398,10 +436,12 @@ async function decidir(u, situacao, perfil, textoOk) {
 }
 
 function renderizarLista() {
+  $('#busca-usuarios').hidden = filtro === 'turmas';
+  if (filtro === 'turmas') return renderizarTurmas($('#lista-usuarios'), usuarios);
   const termo = $('#busca-usuarios').value.trim().toLowerCase();
   const lista = usuarios
     .filter((u) => categoria(u) === filtro)
-    .filter((u) => !termo || [u.nomeGuerra, u.numero, u.turma, u.curso, u.email]
+    .filter((u) => !termo || [u.nomeGuerra, u.numero, lotacao(u), u.email]
       .some((v) => String(v || '').toLowerCase().includes(termo)))
     .sort((a, b) => String(a.nomeGuerra).localeCompare(String(b.nomeGuerra), 'pt-BR'));
 
@@ -421,7 +461,8 @@ function itemUsuario(u) {
       criar('span', { class: 'item-nome', texto: u.nomeGuerra || '(sem nome)' }),
       criar('span', { class: 'item-num', texto: `nº ${u.numero || '—'}` })
     ),
-    criar('div', { class: 'item-det', texto: `${cursoTexto(u)} · ${u.turma || ''}` }),
+    criar('div', { class: 'item-det', texto: lotacao(u) }),
+    trocaPelotao(u) ? criar('div', { class: 'item-det', texto: trocaPelotao(u) }) : null,
     criar('div', { class: 'item-det', texto: u.email || '' }),
     criar('span', { class: 'etiqueta', texto: etiqueta })
   );
@@ -449,6 +490,7 @@ function itemUsuario(u) {
         onclick: () => sel.value !== u.perfil
           ? decidir(u, 'ativo', sel.value, 'Perfil atualizado.')
           : mensagem('O perfil já é esse.') }),
+      criar('button', { type: 'button', class: 'btn-acao', texto: 'Corrigir dados', onclick: () => corrigirDados(u) }),
       criar('button', { type: 'button', class: 'btn-acao perigo', texto: 'Desativar',
         onclick: () => confirm(`Desativar o acesso de ${u.nomeGuerra}?`) && decidir(u, 'desativado', u.perfil, 'Acesso desativado.') })
     );
