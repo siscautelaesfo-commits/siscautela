@@ -6,12 +6,12 @@ import {
   initializeTestEnvironment, assertSucceeds, assertFails
 } from '@firebase/rules-unit-testing';
 import {
-  doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, serverTimestamp
+  doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, serverTimestamp, deleteField
 } from 'firebase/firestore';
 
 let env;
 
-const DADOS = { numero: '1021', nomeGuerra: 'Novato', curso: 'CFO', turma: '1º Pel Alfa' };
+const DADOS = { numero: '1021', nomeGuerra: 'Novato', curso: 'CFO', turmaId: 't1', pelotao: 'Alfa' };
 
 before(async () => {
   env = await initializeTestEnvironment({
@@ -28,6 +28,8 @@ beforeEach(async () => {
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     const base = { curso: 'CFO', turma: '-', situacao: 'ativo' };
+    await setDoc(doc(db, 'turmas', 't1'), { curso: 'CFO', ano: 1, anos: 2, sufixo: '1', proxima: '2027-01', situacao: 'ativa' });
+    await setDoc(doc(db, 'turmas', 't9'), { curso: 'CFO', ano: 3, anos: 3, sufixo: '', proxima: null, situacao: 'encerrada' });
     await setDoc(doc(db, 'usuarios', 'uid-admin'), { ...base, numero: '1', nomeGuerra: 'Admin', email: 'admin@x.com', perfil: 'admin' });
     await setDoc(doc(db, 'usuarios', 'uid-gestor'), { ...base, numero: '2', nomeGuerra: 'Gestor', email: 'gestor@x.com', perfil: 'gestor' });
     await setDoc(doc(db, 'usuarios', 'uid-user'), { ...base, numero: '3', nomeGuerra: 'User', email: 'user@x.com', perfil: 'usuario' });
@@ -74,16 +76,17 @@ test('dados inválidos são recusados', async () => {
 });
 
 test('oficial do quadro se cadastra com posto; cadete não informa posto', async () => {
-  await assertFails(criarPendente(novato(), { curso: 'OFICIAL' }));
-  await assertFails(criarPendente(novato(), { curso: 'OFICIAL', posto: 'General' }));
-  await assertFails(criarPendente(novato(), { curso: 'CFO', posto: 'Cap' }));
-  await assertSucceeds(criarPendente(novato(), { curso: 'OFICIAL', posto: 'Cap', turma: 'Coordenação do CFO' }));
+  const oficial = (extra) => { const d = { ...cadastro({ curso: 'OFICIAL', turma: 'Coordenação do CFO', ...extra }) }; delete d.turmaId; delete d.pelotao; return setDoc(doc(novato(), 'usuarios', 'uid-novo'), d); };
+  await assertFails(oficial());
+  await assertFails(oficial({ posto: 'General' }));
+  await assertFails(criarPendente(novato(), { posto: 'Cap' }));
+  await assertSucceeds(oficial({ posto: 'Cap' }));
 });
 
 test('pendente corrige os próprios dados, mas não se aprova', async () => {
   await criarPendente();
   const db = novato();
-  await assertSucceeds(updateDoc(doc(db, 'usuarios', 'uid-novo'), { turma: '2º Pel Bravo' }));
+  await assertSucceeds(updateDoc(doc(db, 'usuarios', 'uid-novo'), { pelotao: 'Bravo' }));
   await assertFails(updateDoc(doc(db, 'usuarios', 'uid-novo'), { situacao: 'ativo' }));
   await assertFails(updateDoc(doc(db, 'usuarios', 'uid-novo'), { perfil: 'admin' }));
 });
@@ -395,4 +398,39 @@ test('duas etapas: gestão cancela chave sem vistoria; depois da vistoria não c
   await cautelarChave(user(), 'uid-user');
   await vistoriar(user());
   await assertFails(cancelarChave(gestor(), 'uid-user', 'uid-gestor'));
+});
+
+// ---- turmas e pelotões ----
+const turma = (uid, extra = {}) => ({ curso: 'CFO', ano: 1, anos: 2, sufixo: '2', proxima: '2027-07', situacao: 'ativa', atualizadoPor: uid, atualizadoEm: serverTimestamp(), ...extra });
+
+test('cadastro exige turma ativa do curso e pelotão da lista', async () => {
+  await assertFails(criarPendente(novato(), { turmaId: 't9' }));
+  await assertFails(criarPendente(novato(), { turmaId: 'nao-existe' }));
+  await assertFails(criarPendente(novato(), { pelotao: 'Eco' }));
+  await assertFails(criarPendente(novato(), { curso: 'CHOE' }));
+});
+
+test('só a gestão cria e avança turma; turma encerrada não volta', async () => {
+  await assertFails(setDoc(doc(user(), 'turmas', 't2'), turma('uid-user')));
+  await assertSucceeds(setDoc(doc(gestor(), 'turmas', 't2'), turma('uid-gestor')));
+  await assertFails(setDoc(doc(gestor(), 'turmas', 't3'), turma('uid-gestor', { ano: 3 })));
+  const avanca = (db, uid, id) => updateDoc(doc(db, 'turmas', id), { ano: 2, proxima: null, atualizadoPor: uid, atualizadoEm: serverTimestamp() });
+  await assertFails(avanca(user(), 'uid-user', 't1'));
+  await assertSucceeds(avanca(gestor(), 'uid-gestor', 't1'));
+  await assertFails(avanca(gestor(), 'uid-gestor', 't9'));
+});
+
+test('militar informa a turma uma vez e depois só troca o pelotão', async () => {
+  const eu = doc(user(), 'usuarios', 'uid-user');
+  await assertSucceeds(updateDoc(eu, { turma: deleteField(), turmaId: 't1', pelotao: 'Alfa', pelotaoEm: serverTimestamp() }));
+  await assertSucceeds(updateDoc(eu, { pelotao: 'Bravo', pelotaoAnterior: 'Alfa', pelotaoEm: serverTimestamp() }));
+  await assertFails(updateDoc(eu, { pelotao: 'Delta', pelotaoAnterior: 'Alfa', pelotaoEm: serverTimestamp() }));
+  await assertFails(updateDoc(eu, { turmaId: 't9' }));
+  await assertFails(updateDoc(eu, { nomeGuerra: 'Outro' }));
+});
+
+test('gestor corrige dados de usuário, não de administrador', async () => {
+  const corrige = (id) => updateDoc(doc(gestor(), 'usuarios', id), { turma: deleteField(), turmaId: 't1', pelotao: 'Alfa', nomeGuerra: 'Certo', corrigidoPor: 'uid-gestor', corrigidoEm: serverTimestamp() });
+  await assertSucceeds(corrige('uid-user'));
+  await assertFails(corrige('uid-admin'));
 });
