@@ -76,8 +76,8 @@
             <option>Asp Of</option><option>2º Ten</option><option>1º Ten</option><option>Cap</option><option>Maj</option><option>Ten Cel</option><option>Cel</option>
           </select>
         </label>
-        <label><span data-rotulo-turma>Turma / pelotão</span>
-          <input type="text" name="turma" placeholder="Ex.: 1º Pel Alfa" autocomplete="off" maxlength="40" required>
+        <label data-so-oficial hidden>Função ou seção
+          <input type="text" name="turma" placeholder="Ex.: Coordenação do CFO" autocomplete="off" maxlength="40">
         </label>
         <label>E-mail
           <input type="email" name="email" autocomplete="username" required>
@@ -147,8 +147,15 @@
             <option>Asp Of</option><option>2º Ten</option><option>1º Ten</option><option>Cap</option><option>Maj</option><option>Ten Cel</option><option>Cel</option>
           </select>
         </label>
-        <label><span data-rotulo-turma>Turma / pelotão</span>
-          <input type="text" name="turma" placeholder="Ex.: 1º Pel Alfa" autocomplete="off" maxlength="40" required>
+        <label data-so-oficial hidden>Função ou seção
+          <input type="text" name="turma" placeholder="Ex.: Coordenação do CFO" autocomplete="off" maxlength="40">
+        </label>
+        <label data-so-aluno hidden>Turma
+          <select name="turmaId"><option value="">Selecione</option></select>
+          <span class="dica" data-sem-turma hidden>Ainda não há turma aberta para este curso. Procure o gestor da frota.</span>
+        </label>
+        <label data-so-aluno hidden>Pelotão
+          <select name="pelotao"><option value="">Selecione</option></select>
         </label>
         <button type="submit" class="primario">Enviar para aprovação</button>
       </form>
@@ -197,6 +204,9 @@
         <button type="button" class="cartao" id="cartao-gestao" hidden>
           <strong>Gestão de usuários</strong><span id="resumo-gestao">Aprovar cadastros e desativar contas</span>
         </button>
+        <button type="button" class="cartao" id="cartao-dados">
+          <strong>Meus dados</strong><span id="resumo-dados">Turma, pelotão e e-mail</span>
+        </button>
         <button type="button" class="cartao" id="cartao-viaturas">
           <strong>Viaturas</strong><span id="resumo-viaturas">Frota da EsFO e situação de cada viatura</span>
         </button>
@@ -243,6 +253,7 @@
         <button type="button" role="tab" class="aba ativa" data-filtro="pendente">Pendentes <span id="cont-pendente"></span></button>
         <button type="button" role="tab" class="aba" data-filtro="ativo">Ativos <span id="cont-ativo"></span></button>
         <button type="button" role="tab" class="aba" data-filtro="inativo">Inativos <span id="cont-inativo"></span></button>
+        <button type="button" role="tab" class="aba" data-filtro="turmas">Turmas <span id="cont-turmas"></span></button>
       </div>
       <input type="search" id="busca-usuarios" class="busca" placeholder="Buscar por nome, número ou turma">
       <div id="lista-usuarios" class="lista"></div>
