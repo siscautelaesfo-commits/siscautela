@@ -175,6 +175,13 @@ dl.kv dd { margin: 0; min-width: 0; }
 .guias button[aria-selected="true"] { color: var(--azul); border-color: var(--ouro); }
 .contador { background: var(--erro); color: #fff; border-radius: 999px; font-size: .74rem; padding: 1px 7px; }
 .busca { width: 100%; margin-bottom: 12px; }
+/* gestão de usuários agrupada: turma › pelotão */
+.grupo-usuarios { margin-bottom: 18px; }
+.grupo-titulo { margin: 6px 0 8px; font-size: 1.05rem; }
+.subgrupo { margin-bottom: 8px; }
+.subgrupo > summary { cursor: pointer; padding: 10px 12px; border: 1px solid var(--borda); border-radius: var(--raio); background: var(--cartao); font-weight: 600; }
+.subgrupo[open] > summary { margin-bottom: 8px; }
+.subgrupo > .item { margin: 0 0 8px 10px; }
 .lista { display: grid; gap: 10px; }
 .vazio { text-align: center; padding: 20px 0; color: var(--texto-suave); }
 
