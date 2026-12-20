@@ -16,7 +16,7 @@ import { sincronizarMembros, pararClaviculario } from './claviculario.js';
 import { iniciarReservas, pararReservas, telasReserva } from './reservas.js';
 import { iniciarEmergencias, pararEmergencias } from './emergencia.js';
 import {
-  iniciarTurmas, pararTurmas, turmasAtivas, turmaVencida, opcoesTurma, opcoesPelotao, renderizarTurmas, abrirMeusDados, corrigirDados, trocaPelotao
+  iniciarTurmas, pararTurmas, turmasAtivas, turmaVencida, opcoesTurma, opcoesPelotao, renderizarTurmas, tentarTurmasDeNovo, abrirMeusDados, corrigirDados, trocaPelotao
 } from './turmas.js';
 import { iniciarPainel, pararPainel, telasPainel } from './painel.js';
 
@@ -78,7 +78,12 @@ function ajustarCurso(form) {
   if (!aluno) return;
   form.turmaId.innerHTML = opcoesTurma(curso, form.turmaId.value);
   if (form.pelotao.options.length < 2) form.pelotao.innerHTML = opcoesPelotao();
-  form.querySelector('[data-sem-turma]').hidden = turmasAtivas(curso).length > 0;
+  const aviso = form.querySelector('[data-sem-turma]');
+  aviso.hidden = turmasAtivas(curso).length > 0;
+  aviso.textContent = estado.turmasErro ? 'Não foi possível carregar as turmas. Toque aqui para tentar de novo.'
+    : !estado.turmasCarregadas ? 'Carregando as turmas...'
+    : 'Ainda não há turma aberta para este curso. Procure o gestor da frota.';
+  aviso.onclick = estado.turmasErro ? () => { aviso.textContent = 'Carregando as turmas...'; tentarTurmasDeNovo(); } : null;
 }
 ouvir('turmas', () => {
   ajustarCurso($('#form-completar'));
@@ -170,7 +175,7 @@ function rotear(user) {
     return mostrar('tela-verificar');
   }
 
-  iniciarTurmas();   // o cadastro e o nome da turma dependem da lista
+  iniciarTurmas();   // o cadastro e o nome da turma dependem da lista (renova a credencial se o banco recusar)
 
   // Acompanha o meu cadastro em tempo real: quando o gestor aprovar, a tela muda sozinha.
   pararMeuDoc = onSnapshot(doc(db, 'usuarios', user.uid), (snap) => {

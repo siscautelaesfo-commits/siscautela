@@ -5,7 +5,7 @@ import {
   collection, doc, onSnapshot, addDoc, updateDoc, writeBatch, serverTimestamp, deleteField
 } from 'https://www.gstatic.com/firebasejs/13.1.0/firebase-firestore.js';
 import {
-  db, estado, avisar, $, mensagem, traduzirErro, abrirModal, fecharModal, ehGestao, esc, dataCurta,
+  auth, db, estado, avisar, $, mensagem, traduzirErro, abrirModal, fecharModal, ehGestao, esc, dataCurta,
   VINCULOS, ORGAOS, vinculoDe, dadosVinculo, POSTOS, PELOTOES, nomeTurma, turmaTexto, turmaDe, nomeMilitar
 } from './nucleo.js';
 
@@ -16,15 +16,26 @@ const TURMAS_ATUAIS = [
   { curso: 'CFO', ano: 3, sufixo: '', anos: 3, proxima: '2027-07' },
 ];
 
-let parar = null;
+let parar = null, tentativas = 0, espera = null;
+// Logo depois de confirmar o e-mail, o login pode ainda trazer a credencial antiga ("e-mail não confirmado")
+// e o banco recusa a lista. Nesse caso renova a credencial e tenta de novo, em vez de mostrar a lista vazia.
 export function iniciarTurmas() {
   if (parar) return;
+  estado.turmasCarregadas = false;
   parar = onSnapshot(collection(db, 'turmas'), (s) => {
+    tentativas = 0; estado.turmasCarregadas = true; estado.turmasErro = false;
     estado.turmas = s.docs.map((d) => ({ id: d.id, ...d.data() }));
     avisar('turmas', estado.turmas);
-  }, (err) => { console.error(err); parar = null; });
+  }, async (err) => {
+    console.error(err); parar = null;
+    if (tentativas++ < 4) {
+      try { await auth.currentUser?.getIdToken(true); } catch { /* sem rede: tenta de novo mesmo assim */ }
+      espera = setTimeout(iniciarTurmas, 1500 * tentativas);
+    } else { estado.turmasErro = true; avisar('turmas', estado.turmas); }
+  });
 }
-export function pararTurmas() { parar?.(); parar = null; estado.turmas = []; }
+export function pararTurmas() { parar?.(); parar = null; clearTimeout(espera); tentativas = 0; estado.turmas = []; estado.turmasCarregadas = false; estado.turmasErro = false; }
+export function tentarTurmasDeNovo() { pararTurmas(); iniciarTurmas(); }
 
 /* ---------- apoio ---------- */
 const ordem = (a, b) => a.curso.localeCompare(b.curso) || (a.ano || 0) - (b.ano || 0) || a.sufixo.localeCompare(b.sufixo);
