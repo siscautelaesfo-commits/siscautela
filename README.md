@@ -51,7 +51,7 @@ ponte-drive/            Apps Script da ponte com o Drive (instalar na conta do s
 
 ## Como funciona o acesso
 
-1. **Primeiro acesso (militar):** informa número, nome de guerra, curso, turma, e-mail e senha;
+1. **Primeiro acesso (militar):** informa número, nome de guerra, vínculo (cadete, aluno, efetivo da EsFO ou da APMG), turma ou função, e-mail e senha;
    recebe um link de confirmação no e-mail.
 2. **Envio do cadastro:** depois de confirmar o e-mail, o app cria `usuarios/{uid}` com
    `situacao: "pendente"` e `perfil: "usuario"`. O militar vê "Aguardando aprovação".

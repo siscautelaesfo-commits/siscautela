@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Regras de segurança do SisCautela EsFO — versão 1.0 (turmas e pelotões, cautela em duas etapas, reservas e botão de emergência)
+// Regras de segurança do SisCautela EsFO — versão 1.1 (efetivo da EsFO e da APMG, turmas e pelotões, cautela em duas etapas, reservas e botão de emergência)
 // Princípio: tudo é bloqueado, exceto o que está liberado abaixo.
 // A ponte do Drive (Apps Script da conta do sistema) grava com a autorização da própria conta,
 // sem passar por estas regras. Os campos que só ela grava ficam bloqueados para o app.
@@ -72,9 +72,12 @@ service cloud.firestore {
       return d.numero is string && d.numero.matches('^[0-9]{1,10}$')
         && d.nomeGuerra is string && d.nomeGuerra.size() >= 2 && d.nomeGuerra.size() <= 40
         && d.curso in ['CFO', 'CHOE', 'OFICIAL']
-        // Oficial do quadro informa o posto; cadete e aluno não
-        && (d.curso == 'OFICIAL' ? d.get('posto', '') in ['Asp Of', '2º Ten', '1º Ten', 'Cap', 'Maj', 'Ten Cel', 'Cel'] : !('posto' in d))
-        // Oficial informa a função (texto); cadete e aluno escolhem turma ativa do curso e pelotão
+        // Efetivo (curso 'OFICIAL', oficial ou praça) informa posto ou graduação e se é da EsFO ou da APMG; cadete e aluno não
+        && (d.curso == 'OFICIAL'
+            ? d.get('posto', '') in ['Sd', 'Cb', '3º Sgt', '2º Sgt', '1º Sgt', 'Sub Ten', 'Asp Of', '2º Ten', '1º Ten', 'Cap', 'Maj', 'Ten Cel', 'Cel']
+              && d.get('orgao', '') in ['ESFO', 'APMG']
+            : !('posto' in d) && !('orgao' in d))
+        // Efetivo informa a função (texto); cadete e aluno escolhem turma ativa do curso e pelotão
         && (d.curso == 'OFICIAL'
             ? texto(d.get('turma', ''), 1, 40) && !('turmaId' in d) && !('pelotao' in d)
             : !('turma' in d) && d.get('pelotao', '') in pelotoes() && turmaAberta(d.get('turmaId', ''), d.curso));
@@ -98,7 +101,7 @@ service cloud.firestore {
       allow create: if emailConfirmado()
         && uid == request.auth.uid
         && request.resource.data.keys().hasOnly(
-             ['numero', 'nomeGuerra', 'curso', 'posto', 'turma', 'turmaId', 'pelotao', 'email', 'perfil', 'situacao', 'criadoEm'])
+             ['numero', 'nomeGuerra', 'curso', 'posto', 'orgao', 'turma', 'turmaId', 'pelotao', 'email', 'perfil', 'situacao', 'criadoEm'])
         && dadosValidos(request.resource.data)
         && request.resource.data.email == request.auth.token.email.lower()
         && request.resource.data.perfil == 'usuario'
@@ -108,7 +111,7 @@ service cloud.firestore {
       // Enquanto pendente, o próprio militar pode corrigir os seus dados.
       allow update: if logado() && uid == request.auth.uid
         && resource.data.situacao == 'pendente'
-        && mudou().hasOnly(['numero', 'nomeGuerra', 'curso', 'posto', 'turma', 'turmaId', 'pelotao'])
+        && mudou().hasOnly(['numero', 'nomeGuerra', 'curso', 'posto', 'orgao', 'turma', 'turmaId', 'pelotao'])
         && dadosValidos(request.resource.data);
 
       // Ativo troca o próprio pelotão; a troca fica registrada (quando e qual era o anterior).
@@ -127,9 +130,16 @@ service cloud.firestore {
         && request.resource.data.pelotaoEm == request.time
         && dadosValidos(request.resource.data);
 
+      // Oficial cadastrado antes da versão 1.1: informa uma única vez se é da EsFO ou da APMG.
+      allow update: if ativo() && uid == request.auth.uid
+        && resource.data.curso == 'OFICIAL'
+        && resource.data.get('orgao', null) == null
+        && mudou().hasOnly(['orgao'])
+        && request.resource.data.orgao in ['ESFO', 'APMG'];
+
       // Gestão corrige os dados de outra pessoa (nome, número, curso, turma). Gestor só de usuário/conferente.
       allow update: if gestao() && uid != request.auth.uid
-        && mudou().hasOnly(['numero', 'nomeGuerra', 'curso', 'posto', 'turma', 'turmaId', 'pelotao', 'corrigidoPor', 'corrigidoEm'])
+        && mudou().hasOnly(['numero', 'nomeGuerra', 'curso', 'posto', 'orgao', 'turma', 'turmaId', 'pelotao', 'corrigidoPor', 'corrigidoEm'])
         && (souAdmin() || resource.data.perfil in ['usuario', 'conferente'])
         && request.resource.data.corrigidoPor == request.auth.uid
         && request.resource.data.corrigidoEm == request.time
