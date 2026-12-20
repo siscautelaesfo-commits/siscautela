@@ -3,8 +3,9 @@
 // O botão fica no próprio claviculário e abre a porta sem o app (segurado por 1 s). O ESP32 grava o
 // evento `emergencia` em claviculario/esfo01/eventos, com data e hora, sem saber quem apertou.
 // Depois, no app:
-//  - quem usou se apresenta: "Fui eu, peguei uma viatura" (faz a cautela sem abrir a porta de novo)
-//    ou "Fui eu, não retirei chave" (com uma explicação);
+//  - todos veem a pergunta "Foi você?"; quem responde "Não fui eu" deixa de ver o aviso naquele celular;
+//  - quem usou se apresenta: "Sim, fui eu" e "Peguei uma viatura" (faz a cautela sem abrir a porta de novo)
+//    ou "Abri, mas não retirei chave" (com uma explicação);
 //  - a gestão é avisada na hora (painel e e-mail da ponte) e de novo se passar 2 h sem registro;
 //    ela pode encerrar a pendência com uma observação.
 // O registro de cada abertura fica em emergencias/{id do evento} no Firestore.
@@ -42,7 +43,7 @@ export function iniciarEmergencias() {
 
 export function pararEmergencias() {
   parar.splice(0).forEach((fn) => fn());
-  eventos = []; registros = {};
+  eventos = []; registros = {}; assumindo = null;
 }
 
 // Todas as aberturas de emergência recentes, da mais nova para a mais antiga
@@ -130,15 +131,43 @@ export function encerrarPelaGestao(id) {
 }
 
 /* ---------- telas ---------- */
-// Aviso no início, para todos: alguém abriu pelo botão e ainda não se apresentou
+// Aviso no início, para todos: "Foi você?". "Não fui eu" só esconde o aviso neste celular (nada é gravado
+// no banco); a pendência continua para os outros e para a gestão. Só depois do "Sim" aparecem as opções de registro.
+const chaveNao = () => `siscautela-emergencia-nao-${estado.eu?.uid}`;
+const lerNao = () => { try { return JSON.parse(localStorage.getItem(chaveNao()) || '[]'); } catch { return []; } };
+const gravarNao = (ids) => { try { localStorage.setItem(chaveNao(), JSON.stringify(ids.slice(-30))); } catch { /* sem armazenamento */ } };
+let naoFui = null;         // { uid, ids }: também vale sem armazenamento, até fechar o app
+let assumindo = null;      // abertura em que a pessoa tocou "Sim, fui eu"
+const dispensadas = () => {
+  if (naoFui?.uid !== estado.eu?.uid) naoFui = { uid: estado.eu?.uid, ids: lerNao() };
+  return naoFui.ids;
+};
+export function responderEmergencia(id, resposta) {
+  const outras = dispensadas().filter((x) => x !== id);
+  naoFui.ids = resposta === 'nao' ? [...outras, id] : outras;
+  gravarNao(naoFui.ids);
+  assumindo = resposta === 'sim' ? id : null;
+  avisar('emergencias');
+  if (resposta === 'nao') mensagem('Certo. O aviso saiu da sua tela.');
+}
+
 export function htmlAvisoInicio(temCautela) {
-  return pendentes().map((x) => `<section class="caixa critica pilha">
+  return pendentes().filter((x) => !dispensadas().includes(x.id)).map((x) => `<section class="caixa critica pilha">
     <span class="rotulo">Claviculário · abertura de emergência</span>
-    <p style="margin:0">A porta foi aberta pelo <b>botão de emergência</b> ${esc(dataHora(x.em))} e ninguém registrou ainda quem abriu. Se foi você, registre agora.</p>
-    <div class="linha">${temCautela ? '' : `<button type="button" class="btn prim" data-c="emerg-viatura" data-id="${esc(x.id)}">Fui eu: peguei uma viatura</button>`}
-    <button type="button" class="btn" data-c="emerg-sem-chave" data-id="${esc(x.id)}">Fui eu: não retirei chave</button></div>
-    ${passouPrazo(x) ? '<p class="pequeno" style="margin:0">Passaram 2 h e a gestão foi avisada de novo.</p>' : ''}
+    ${assumindo === x.id ? `<p style="margin:0">Abertura pelo botão ${esc(dataHora(x.em))}. O registro ficará no nome de <b>${esc(nomeMilitar(estado.eu))}</b>. O que você fez?</p>
+    <div class="linha">${temCautela ? '' : `<button type="button" class="btn prim" data-c="emerg-viatura" data-id="${esc(x.id)}">Peguei uma viatura</button>`}
+    <button type="button" class="btn" data-c="emerg-sem-chave" data-id="${esc(x.id)}">Abri, mas não retirei chave</button>
+    <button type="button" class="btn leve" data-c="emerg-voltar" data-id="${esc(x.id)}">Voltar</button></div>`
+    : `<p style="margin:0">A porta foi aberta pelo <b>botão de emergência</b> ${esc(dataHora(x.em))}. <b>Foi você?</b></p>
+    <div class="linha"><button type="button" class="btn prim" data-c="emerg-nao" data-id="${esc(x.id)}">Não fui eu</button>
+    <button type="button" class="btn" data-c="emerg-sim" data-id="${esc(x.id)}">Sim, fui eu</button></div>`}
   </section>`).join('');
+}
+
+// No fim do início, discreto: quem tocou "Não fui eu" por engano ainda consegue se apresentar
+export function htmlEmergenciaDispensada() {
+  return pendentes().filter((x) => dispensadas().includes(x.id)).map((x) => `<p class="pequeno suave" style="margin:12px 0 0">Abertura de emergência ${esc(dataHora(x.em))} ainda sem registro.
+    <button type="button" class="link" data-c="emerg-sim" data-id="${esc(x.id)}">Fui eu, quero registrar</button></p>`).join('');
 }
 
 // Alertas do painel da frota

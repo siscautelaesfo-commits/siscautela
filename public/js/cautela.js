@@ -12,7 +12,7 @@ import * as ponte from './ponte.js';
 import { abrirDetalheCautela } from './relatorios.js';
 import { acompanharAbertura, podeReabrir, instalado, ouvirStatus } from './claviculario.js';
 import { bloqueadaParaMim, limiteDevolucao, minhaReservaAgora, htmlMinhasReservas, marcarCumprida, quando } from './reservas.js';
-import { htmlAvisoInicio, pedirJustificativa, registrar, registroDe } from './emergencia.js';
+import { htmlAvisoInicio, htmlEmergenciaDispensada, responderEmergencia, pedirJustificativa, registrar, registroDe } from './emergencia.js';
 
 export const telasCautela = ['tela-retirada', 'tela-devolucao', 'tela-concluida', 'tela-minhas'];
 
@@ -170,6 +170,7 @@ function renderInicio() {
     h += `<section class="secao"><h3>Indisponíveis agora (${fora.length})</h3>
       <div class="vlista">${fora.map((v) => itemViatura(v)).join('')}</div></section>`;
   }
+  h += htmlEmergenciaDispensada();
   caixa.innerHTML = h;
 }
 
@@ -201,6 +202,9 @@ const ACOES = {
   vistoria: () => iniciarVistoria(),
   'emerg-viatura': (d) => iniciarRetirada(null, null, d.id),
   'emerg-sem-chave': (d) => pedirJustificativa(d.id),
+  'emerg-nao': (d) => responderEmergencia(d.id, 'nao'),
+  'emerg-sim': (d) => { responderEmergencia(d.id, 'sim'); window.scrollTo(0, 0); },
+  'emerg-voltar': (d) => responderEmergencia(d.id, ''),
   'concluir-vistoria': () => concluirVistoria(),
   desistir: () => pedirDesistencia(),
   devolver: () => iniciarDevolucao(),
