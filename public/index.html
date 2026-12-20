@@ -56,28 +56,29 @@
       <h1>Primeiro acesso</h1>
       <p>Preencha seus dados. Depois de confirmar o e-mail, o cadastro vai para aprovação do gestor.</p>
       <form id="form-primeiro-acesso" novalidate>
-        <label>Número (cadete, aluno ou RG do oficial)
+        <label>Número (cadete, aluno ou RG do militar)
           <input type="text" name="numero" inputmode="numeric" autocomplete="off" maxlength="10" required>
         </label>
         <label>Nome de guerra
           <input type="text" name="nomeGuerra" autocomplete="off" maxlength="40" required>
         </label>
-        <label>Curso
-          <select name="curso" required>
+        <label>Vínculo
+          <select name="vinculo" required>
             <option value="">Selecione</option>
-            <option value="CFO">CFO</option>
-            <option value="CHOE">CHOE</option>
-            <option value="OFICIAL">Oficial do quadro (não é aluno)</option>
+            <option value="CFO">Cadete do CFO</option>
+            <option value="CHOE">Aluno do CHOE</option>
+            <option value="ESFO">Coordenação ou efetivo da EsFO</option>
+            <option value="APMG">Efetivo da APMG (fora da EsFO)</option>
           </select>
         </label>
-        <label data-so-oficial hidden>Posto
+        <label data-so-oficial hidden>Posto ou graduação
           <select name="posto">
             <option value="">Selecione</option>
-            <option>Asp Of</option><option>2º Ten</option><option>1º Ten</option><option>Cap</option><option>Maj</option><option>Ten Cel</option><option>Cel</option>
+            <option>Sd</option><option>Cb</option><option>3º Sgt</option><option>2º Sgt</option><option>1º Sgt</option><option>Sub Ten</option><option>Asp Of</option><option>2º Ten</option><option>1º Ten</option><option>Cap</option><option>Maj</option><option>Ten Cel</option><option>Cel</option>
           </select>
         </label>
         <label data-so-oficial hidden>Função ou seção
-          <input type="text" name="turma" placeholder="Ex.: Coordenação do CFO" autocomplete="off" maxlength="40">
+          <input type="text" name="turma" placeholder="Ex.: Coordenação do CFO, Transporte" autocomplete="off" maxlength="40">
         </label>
         <label>E-mail
           <input type="email" name="email" autocomplete="username" required>
@@ -127,28 +128,29 @@
       <h1>Enviar cadastro</h1>
       <p>E-mail confirmado. Confira seus dados e envie para aprovação do gestor.</p>
       <form id="form-completar" novalidate>
-        <label>Número (cadete, aluno ou RG do oficial)
+        <label>Número (cadete, aluno ou RG do militar)
           <input type="text" name="numero" inputmode="numeric" autocomplete="off" maxlength="10" required>
         </label>
         <label>Nome de guerra
           <input type="text" name="nomeGuerra" autocomplete="off" maxlength="40" required>
         </label>
-        <label>Curso
-          <select name="curso" required>
+        <label>Vínculo
+          <select name="vinculo" required>
             <option value="">Selecione</option>
-            <option value="CFO">CFO</option>
-            <option value="CHOE">CHOE</option>
-            <option value="OFICIAL">Oficial do quadro (não é aluno)</option>
+            <option value="CFO">Cadete do CFO</option>
+            <option value="CHOE">Aluno do CHOE</option>
+            <option value="ESFO">Coordenação ou efetivo da EsFO</option>
+            <option value="APMG">Efetivo da APMG (fora da EsFO)</option>
           </select>
         </label>
-        <label data-so-oficial hidden>Posto
+        <label data-so-oficial hidden>Posto ou graduação
           <select name="posto">
             <option value="">Selecione</option>
-            <option>Asp Of</option><option>2º Ten</option><option>1º Ten</option><option>Cap</option><option>Maj</option><option>Ten Cel</option><option>Cel</option>
+            <option>Sd</option><option>Cb</option><option>3º Sgt</option><option>2º Sgt</option><option>1º Sgt</option><option>Sub Ten</option><option>Asp Of</option><option>2º Ten</option><option>1º Ten</option><option>Cap</option><option>Maj</option><option>Ten Cel</option><option>Cel</option>
           </select>
         </label>
         <label data-so-oficial hidden>Função ou seção
-          <input type="text" name="turma" placeholder="Ex.: Coordenação do CFO" autocomplete="off" maxlength="40">
+          <input type="text" name="turma" placeholder="Ex.: Coordenação do CFO, Transporte" autocomplete="off" maxlength="40">
         </label>
         <label data-so-aluno hidden>Turma
           <select name="turmaId"><option value="">Selecione</option></select>
@@ -255,7 +257,14 @@
         <button type="button" role="tab" class="aba" data-filtro="inativo">Inativos <span id="cont-inativo"></span></button>
         <button type="button" role="tab" class="aba" data-filtro="turmas">Turmas <span id="cont-turmas"></span></button>
       </div>
-      <input type="search" id="busca-usuarios" class="busca" placeholder="Buscar por nome, número ou turma">
+      <input type="search" id="busca-usuarios" class="busca" placeholder="Buscar por nome, número, turma ou seção">
+      <select id="filtro-vinculo" class="busca" aria-label="Filtrar por vínculo">
+        <option value="">Todos os vínculos</option>
+        <option value="ALUNOS">Cadetes e alunos</option>
+        <option value="ESFO">Efetivo da EsFO</option>
+        <option value="APMG">Efetivo da APMG</option>
+        <option value="REVISAR">Efetivo a confirmar (6 meses)</option>
+      </select>
       <div id="lista-usuarios" class="lista"></div>
     </section>
 
@@ -328,7 +337,7 @@
   </main>
 
   <footer class="rodape">
-    <span>SisCautela <b>versão 1.1</b></span>
+    <span>SisCautela <b>versão 1.2</b></span>
     <span>Desenvolvido por <b>Cad. Romeiro</b></span>
   </footer>
 
