@@ -9,7 +9,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/13.1.0/firebase-firestore.js';
 import { VIATURAS_INICIAIS } from './viaturas-iniciais.js';
 import {
-  auth, db, estado, avisar, ouvir, $, mostrar, telaAtual, mensagem, traduzirErro, ehGestao, acompanha, SITUACOES, posto, POSTOS, PELOTOES, VINCULOS, vinculoDe, dadosVinculo, lotacao, nomeMilitar, ms
+  auth, db, estado, avisar, ouvir, $, mostrar, telaAtual, mensagem, traduzirErro, ehGestao, acompanha, SITUACOES, posto, POSTOS, PELOTOES, VINCULOS, vinculoDe, dadosVinculo, lotacao, nomeMilitar, ms, nomeTurma, turmaDe
 } from './nucleo.js';
 import { iniciarCautelas, pararCautelas, telasCautela } from './cautela.js';
 import { sincronizarMembros, pararClaviculario } from './claviculario.js';
@@ -382,6 +382,7 @@ document.querySelectorAll('.aba').forEach((aba) => aba.addEventListener('click',
 }));
 $('#busca-usuarios').addEventListener('input', renderizarLista);
 $('#filtro-vinculo').addEventListener('change', renderizarLista);
+$('#filtro-grupo').addEventListener('change', renderizarLista);
 
 function iniciarGestao() {
   pararColecao = onSnapshot(collection(db, 'usuarios'), (snap) => {
@@ -450,23 +451,81 @@ async function decidir(u, situacao, perfil, textoOk) {
 }
 
 function renderizarLista() {
-  $('#busca-usuarios').hidden = $('#filtro-vinculo').hidden = filtro === 'turmas';
+  $('#busca-usuarios').hidden = $('#filtro-vinculo').hidden = $('#filtro-grupo').hidden = filtro === 'turmas';
   const vinculo = $('#filtro-vinculo').value;
+  const grupoSel = opcoesGrupo();
   if (filtro === 'turmas') return renderizarTurmas($('#lista-usuarios'), usuarios);
   const termo = $('#busca-usuarios').value.trim().toLowerCase();
   const lista = usuarios
     .filter((u) => categoria(u) === filtro)
     .filter((u) => !vinculo || (vinculo === 'ALUNOS' ? u.curso !== 'OFICIAL' : vinculo === 'REVISAR' ? revisar(u) : vinculoDe(u) === vinculo))
+    .filter((u) => !grupoSel || grupoDe(u).chave === grupoSel || grupoDe(u).chave.startsWith(grupoSel + '|'))
     .filter((u) => !termo || [nomeMilitar(u), u.numero, lotacao(u), u.email]
-      .some((v) => String(v || '').toLowerCase().includes(termo)))
-    .sort((a, b) => String(a.nomeGuerra).localeCompare(String(b.nomeGuerra), 'pt-BR'));
+      .some((v) => String(v || '').toLowerCase().includes(termo)));
 
   const caixa = $('#lista-usuarios');
   if (!lista.length) {
     const vazio = { pendente: 'Nenhum cadastro aguardando aprovação.', ativo: 'Nenhum usuário ativo.', inativo: 'Nenhum usuário inativo.' };
-    return caixa.replaceChildren(criar('p', { class: 'vazio', texto: termo || vinculo ? 'Nada encontrado.' : vazio[filtro] }));
+    return caixa.replaceChildren(criar('p', { class: 'vazio', texto: termo || vinculo || grupoSel ? 'Nada encontrado.' : vazio[filtro] }));
   }
-  caixa.replaceChildren(...lista.map(itemUsuario));
+  // Pendentes costumam ser poucos: tudo aberto. Busca ou filtro de grupo também abrem o que encontrarem.
+  const tudoAberto = filtro === 'pendente' || !!termo || !!grupoSel;
+  caixa.replaceChildren(...agrupar(lista).map(({ titulo, total, sub }) => criar('section', { class: 'grupo-usuarios' },
+    criar('h3', { class: 'grupo-titulo', texto: `${titulo} · ${total}` }),
+    ...sub.map((s) => {
+      const d = criar('details', { class: 'subgrupo' }, criar('summary', { texto: `${s.titulo} (${s.lista.length})` }), ...s.lista.map(itemUsuario));
+      d.open = tudoAberto || abertos.has(s.chave);
+      d.addEventListener('toggle', () => (d.open ? abertos.add(s.chave) : abertos.delete(s.chave)));
+      return d;
+    }))));
+}
+
+// ---------- organização da lista: turma › pelotão (por número), depois o efetivo por posto ----------
+const abertos = new Set();   // pelotões e grupos que o gestor abriu (mantidos quando a lista se atualiza)
+const ordemTurma = (t) => [t?.situacao === 'ativa' ? 0 : 1, t?.curso === 'CFO' ? 0 : 1, t?.ano || 0, t?.sufixo || ''];
+const numeroDe = (u) => { const n = Number(String(u.numero || '').replace(/\D/g, '')); return Number.isFinite(n) && n > 0 ? n : Infinity; };
+const porNumero = (a, b) => numeroDe(a) - numeroDe(b) || String(a.nomeGuerra).localeCompare(String(b.nomeGuerra), 'pt-BR');
+const porPosto = (a, b) => POSTOS.indexOf(b.posto) - POSTOS.indexOf(a.posto) || porNumero(a, b);
+function grupoDe(u) {
+  if (u.curso === 'OFICIAL') {
+    const o = u.orgao || 'SEM';
+    return { chave: `EF-${o}`, ordem: [2, o === 'ESFO' ? 0 : o === 'APMG' ? 1 : 2],
+      titulo: { ESFO: 'Efetivo da EsFO', APMG: 'Efetivo da APMG' }[o] || 'Efetivo (EsFO ou APMG a informar)', sub: '', subOrdem: 0 };
+  }
+  const t = turmaDe(u);
+  if (!t) return { chave: 'SEM-TURMA', ordem: [3], titulo: 'Sem turma definida', sub: '', subOrdem: 0 };
+  const p = PELOTOES.indexOf(u.pelotao);
+  return { chave: `T-${t.id}|${u.pelotao || '-'}`, ordem: [1, ...ordemTurma(t)], titulo: nomeTurma(t) + (t.situacao === 'encerrada' ? ' (encerrada)' : ''),
+    sub: u.pelotao ? `Pel ${u.pelotao}` : 'Sem pelotão', subOrdem: p < 0 ? 99 : p };
+}
+const comparaOrdem = (a, b) => { for (let i = 0; i < Math.max(a.length, b.length); i++) { const x = a[i] ?? '', y = b[i] ?? ''; if (x !== y) return x < y ? -1 : 1; } return 0; };
+function agrupar(lista) {
+  const grupos = new Map();
+  for (const u of lista) {
+    const g = grupoDe(u), chaveG = g.chave.split('|')[0];
+    if (!grupos.has(chaveG)) grupos.set(chaveG, { titulo: g.titulo, ordem: g.ordem, subs: new Map(), total: 0 });
+    const G = grupos.get(chaveG); G.total++;
+    if (!G.subs.has(g.chave)) G.subs.set(g.chave, { chave: g.chave, titulo: g.sub || g.titulo, ordem: g.subOrdem, lista: [] });
+    G.subs.get(g.chave).lista.push(u);
+  }
+  return [...grupos.values()].sort((a, b) => comparaOrdem(a.ordem, b.ordem)).map((G) => ({
+    titulo: G.titulo, total: G.total,
+    sub: [...G.subs.values()].sort((a, b) => a.ordem - b.ordem).map((s) => ({ ...s, lista: s.lista.sort(s.chave.startsWith('EF-') ? porPosto : porNumero) }))
+  }));
+}
+// Filtro por turma ou pelotão: refeito a cada desenho, com as turmas e pelotões que existem nos cadastros
+function opcoesGrupo() {
+  const sel = $('#filtro-grupo'), atual = sel.value, vistos = new Map();
+  usuarios.filter((u) => u.curso !== 'OFICIAL' && turmaDe(u)).forEach((u) => {
+    const t = turmaDe(u), g = grupoDe(u);
+    vistos.set(`T-${t.id}`, { nome: nomeTurma(t), ordem: [...ordemTurma(t), -1] });
+    if (u.pelotao) vistos.set(g.chave, { nome: `${nomeTurma(t)} · Pel ${u.pelotao}`, ordem: [...ordemTurma(t), g.subOrdem] });
+  });
+  const ops = [...vistos.entries()].sort((a, b) => comparaOrdem(a[1].ordem, b[1].ordem));
+  sel.replaceChildren(criar('option', { value: '', texto: 'Todas as turmas e pelotões' }),
+    ...ops.map(([v, o]) => criar('option', { value: v, texto: o.nome })));
+  sel.value = vistos.has(atual) ? atual : '';
+  return sel.value;
 }
 
 function itemUsuario(u) {
