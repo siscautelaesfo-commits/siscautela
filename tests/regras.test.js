@@ -80,7 +80,10 @@ test('oficial do quadro se cadastra com posto; cadete não informa posto', async
   await assertFails(oficial());
   await assertFails(oficial({ posto: 'General' }));
   await assertFails(criarPendente(novato(), { posto: 'Cap' }));
-  await assertSucceeds(oficial({ posto: 'Cap' }));
+  await assertFails(oficial({ posto: 'Cap' }));
+  await assertFails(oficial({ posto: 'Cap', orgao: 'OUTRO' }));
+  await assertFails(criarPendente(novato(), { orgao: 'APMG' }));
+  await assertSucceeds(oficial({ posto: '2º Sgt', orgao: 'APMG', turma: 'Transporte' }));
 });
 
 test('pendente corrige os próprios dados, mas não se aprova', async () => {
@@ -433,4 +436,13 @@ test('gestor corrige dados de usuário, não de administrador', async () => {
   const corrige = (id) => updateDoc(doc(gestor(), 'usuarios', id), { turma: deleteField(), turmaId: 't1', pelotao: 'Alfa', nomeGuerra: 'Certo', corrigidoPor: 'uid-gestor', corrigidoEm: serverTimestamp() });
   await assertSucceeds(corrige('uid-user'));
   await assertFails(corrige('uid-admin'));
+});
+
+test('oficial antigo informa EsFO ou APMG uma única vez', async () => {
+  await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), 'usuarios', 'uid-user'), { curso: 'OFICIAL', posto: 'Cap', turma: 'Coordenação' }));
+  const eu = doc(user(), 'usuarios', 'uid-user');
+  await assertFails(updateDoc(eu, { orgao: 'OUTRO' }));
+  await assertFails(updateDoc(eu, { orgao: 'ESFO', posto: 'Cel' }));
+  await assertSucceeds(updateDoc(eu, { orgao: 'ESFO' }));
+  await assertFails(updateDoc(eu, { orgao: 'APMG' }));
 });
