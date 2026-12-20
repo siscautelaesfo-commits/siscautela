@@ -6,7 +6,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/13.1.0/firebase-firestore.js';
 import {
   db, estado, avisar, $, mensagem, traduzirErro, abrirModal, fecharModal, ehGestao, esc, dataCurta,
-  CURSOS, POSTOS, PELOTOES, nomeTurma, turmaTexto, turmaDe, nomeMilitar
+  VINCULOS, ORGAOS, vinculoDe, dadosVinculo, POSTOS, PELOTOES, nomeTurma, turmaTexto, turmaDe, nomeMilitar
 } from './nucleo.js';
 
 // Situação da EsFO em dezembro de 2026 (botão "Criar as turmas atuais")
@@ -164,15 +164,22 @@ function encerrar(t, usuarios) {
 
 /* ---------- meus dados ---------- */
 export function abrirMeusDados() {
-  const u = estado.eu, oficial = u.curso === 'OFICIAL', semTurma = !oficial && !u.turmaId;
+  const u = estado.eu, oficial = u.curso === 'OFICIAL', semTurma = !oficial && !u.turmaId, semOrgao = oficial && !u.orgao;
   const m = abrirModal(`<h2>Meus dados</h2>
     <dl class="kv"><dt>Nome</dt><dd>${esc(nomeMilitar(u))}</dd><dt>Número</dt><dd>${esc(u.numero)}</dd><dt>E-mail</dt><dd>${esc(u.email)}</dd>
     ${semTurma ? '' : `<dt>${oficial ? 'Função' : 'Turma'}</dt><dd>${esc(oficial ? u.turma : nomeTurma(turmaDe(u)))}</dd>`}</dl>
+    ${oficial && !semOrgao ? `<p class="pequeno">Vínculo: ${esc(VINCULOS[u.orgao])}</p>` : ''}
+    ${semOrgao ? `<label>Você é do efetivo de onde?<select id="d-orgao">${opcoes(Object.entries(ORGAOS))}</select></label>` : ''}
     ${semTurma ? `<label>Turma<select id="d-turma">${opcoesTurma(u.curso)}</select></label>` : ''}
     ${oficial ? '' : `<label>Pelotão<select id="d-pel">${opcoesPelotao(u.pelotao)}</select></label>`}
-    <p class="pequeno">Para corrigir nome, número${semTurma ? '' : oficial ? ', posto ou função' : ', curso ou turma'}, procure o gestor da frota.</p>
-    ${oficial ? '<button type="button" class="btn" data-fechar-modal>Fechar</button>' : rodape('d-ok', 'Salvar')}`);
+    <p class="pequeno">Para corrigir nome, número${semTurma ? '' : oficial ? ', posto, vínculo ou função' : ', curso ou turma'}, procure o gestor da frota.</p>
+    ${oficial && !semOrgao ? '<button type="button" class="btn" data-fechar-modal>Fechar</button>' : rodape('d-ok', 'Salvar')}`);
   m.querySelector('#d-ok')?.addEventListener('click', (e) => {
+    if (semOrgao) {
+      const orgao = m.querySelector('#d-orgao').value;
+      if (!orgao) return falhar(m, 'Selecione EsFO ou APMG.');
+      return gravar(m, e.currentTarget, () => updateDoc(doc(db, 'usuarios', u.uid), { orgao }), 'Dados atualizados.');
+    }
     const pelotao = m.querySelector('#d-pel').value, turmaId = m.querySelector('#d-turma')?.value;
     if (semTurma && !turmaId) return falhar(m, 'Selecione a turma.');
     if (!pelotao) return falhar(m, 'Selecione o pelotão.');
@@ -188,27 +195,28 @@ export function corrigirDados(u) {
   const m = abrirModal(`<h2>Corrigir dados</h2>
     <label>Número<input id="c-num" inputmode="numeric" maxlength="10" value="${esc(u.numero)}"></label>
     <label>Nome de guerra<input id="c-nome" maxlength="40" value="${esc(u.nomeGuerra)}"></label>
-    <label>Curso<select id="c-curso">${Object.entries(CURSOS).map(([k, n]) => `<option value="${k}" ${u.curso === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <label>Vínculo<select id="c-vinculo">${opcoes(Object.entries(VINCULOS), vinculoDe(u))}</select></label>
     <div id="c-resto" class="pilha"></div>${rodape('c-ok', 'Salvar')}`);
   const v = (id) => m.querySelector(id).value.trim().replace(/\s+/g, ' ');
   const resto = () => {
-    const c = v('#c-curso');
-    m.querySelector('#c-resto').innerHTML = c === 'OFICIAL'
-      ? `<label>Posto<select id="c-posto">${opcoes(POSTOS.map((p) => [p, p]), u.posto)}</select></label>
+    const c = dadosVinculo(v('#c-vinculo')).curso;
+    m.querySelector('#c-resto').innerHTML = !c ? '' : c === 'OFICIAL'
+      ? `<label>Posto ou graduação<select id="c-posto">${opcoes(POSTOS.map((p) => [p, p]), u.posto)}</select></label>
          <label>Função ou seção<input id="c-func" maxlength="40" value="${esc(u.curso === 'OFICIAL' ? u.turma : '')}"></label>`
       : `<label>Turma<select id="c-turma">${opcoesTurma(c, u.turmaId)}</select></label>
          <label>Pelotão<select id="c-pel">${opcoesPelotao(u.pelotao)}</select></label>`;
   };
-  m.querySelector('#c-curso').addEventListener('change', resto); resto();
+  m.querySelector('#c-vinculo').addEventListener('change', resto); resto();
   m.querySelector('#c-ok').addEventListener('click', (e) => {
-    const d = { numero: v('#c-num'), nomeGuerra: v('#c-nome'), curso: v('#c-curso') };
+    const d = { numero: v('#c-num'), nomeGuerra: v('#c-nome'), ...dadosVinculo(v('#c-vinculo')) };
     if (!/^\d{1,10}$/.test(d.numero)) return falhar(m, 'Informe o número (somente dígitos).');
     if (d.nomeGuerra.length < 2) return falhar(m, 'Informe o nome de guerra.');
+    if (!d.curso) return falhar(m, 'Selecione o vínculo.');
     if (d.curso === 'OFICIAL') {
       Object.assign(d, { posto: v('#c-posto'), turma: v('#c-func'), turmaId: deleteField(), pelotao: deleteField() });
-      if (!d.posto || !d.turma) return falhar(m, 'Informe o posto e a função.');
+      if (!d.posto || !d.turma) return falhar(m, 'Informe o posto ou a graduação e a função.');
     } else {
-      Object.assign(d, { turmaId: v('#c-turma'), pelotao: v('#c-pel'), posto: deleteField(), turma: deleteField() });
+      Object.assign(d, { turmaId: v('#c-turma'), pelotao: v('#c-pel'), posto: deleteField(), orgao: deleteField(), turma: deleteField() });
       if (!d.turmaId || !d.pelotao) return falhar(m, 'Selecione a turma e o pelotão.');
     }
     gravar(m, e.currentTarget, () => updateDoc(doc(db, 'usuarios', u.uid), { ...d, corrigidoPor: estado.eu.uid, corrigidoEm: serverTimestamp() }), 'Dados corrigidos.');

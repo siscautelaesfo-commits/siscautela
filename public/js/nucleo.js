@@ -112,19 +112,23 @@ export const horas = (msTotal) => (msTotal / 3600e3).toLocaleString('pt-BR', { m
 export const isoDia = (t) => { const d = new Date(t), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 export const inicioDia = (iso) => new Date(iso + 'T00:00').getTime();
 
-// "Cad. Romeiro" / "Al Of Silva" / "Cap Souza" (oficial do quadro)
-export const POSTOS = ['Asp Of', '2º Ten', '1º Ten', 'Cap', 'Maj', 'Ten Cel', 'Cel'];
-export const CURSOS = { CFO: 'CFO', CHOE: 'CHOE', OFICIAL: 'Oficial' };
+// "Cad. Romeiro" / "Al Of Silva" / "Cap Souza" ou "2º Sgt Lima" (efetivo da EsFO ou da APMG)
+export const POSTOS = ['Sd', 'Cb', '3º Sgt', '2º Sgt', '1º Sgt', 'Sub Ten', 'Asp Of', '2º Ten', '1º Ten', 'Cap', 'Maj', 'Ten Cel', 'Cel'];
+// Vínculo escolhido na tela. No banco, o efetivo (oficial ou praça) fica como curso 'OFICIAL' + orgao 'ESFO' ou 'APMG'.
+export const VINCULOS = { CFO: 'Cadete do CFO', CHOE: 'Aluno do CHOE', ESFO: 'Coordenação ou efetivo da EsFO', APMG: 'Efetivo da APMG (fora da EsFO)' };
+export const ORGAOS = { ESFO: 'EsFO', APMG: 'APMG' };
+export const vinculoDe = (u) => (u?.curso === 'OFICIAL' ? u.orgao || '' : u?.curso || '');
+export const dadosVinculo = (v) => (ORGAOS[v] ? { curso: 'OFICIAL', orgao: v } : { curso: v });
 export const posto = (u) => (u?.curso === 'OFICIAL' ? (u.posto || 'Of') : u?.curso === 'CHOE' ? 'Al Of' : 'Cad.');
 
 // Turma: "1º CFO /1", "3º CFO", "CHOE". O militar guarda turmaId + pelotão; o ano vem da turma.
-// Oficial guarda a função em `turma`; cadastro antigo tem só o texto livre.
+// Efetivo guarda a função em `turma`; cadastro antigo tem só o texto livre.
 export const PELOTOES = ['Alfa', 'Bravo', 'Charlie', 'Delta'];
 export const nomeTurma = (t) => (t ? `${t.ano ? t.ano + 'º ' : ''}${t.curso}${t.sufixo ? ' /' + t.sufixo : ''}` : '—');
 export const turmaDe = (u) => estado.turmas.find((t) => t.id === u?.turmaId);
 export const turmaTexto = (u) => (u?.turmaId ? `${nomeTurma(turmaDe(u))} · Pel ${u.pelotao || '—'}` : u?.turma || '');
-// Como aparece ao lado do nome: "1º CFO /1 · Pel Alfa" ou "Oficial · Cap · Coordenação do CFO"
-export const lotacao = (u) => (u?.curso === 'OFICIAL' ? `Oficial · ${u.posto || ''} · ${u.turma || ''}` : u?.turmaId ? turmaTexto(u) : `${u?.curso || ''} · ${u?.turma || ''}`);
+// Como aparece ao lado do nome: "1º CFO /1 · Pel Alfa" ou "EsFO · Coordenação do CFO" (o posto já vai no nome)
+export const lotacao = (u) => (u?.curso === 'OFICIAL' ? `${ORGAOS[u.orgao] || 'Efetivo'} · ${u.turma || ''}` : u?.turmaId ? turmaTexto(u) : `${u?.curso || ''} · ${u?.turma || ''}`);
 export const nomeMilitar = (u) => (u ? `${posto(u)} ${u.nomeGuerra || ''}`.trim() : '—');
 
 // ---------- regras de negócio ----------

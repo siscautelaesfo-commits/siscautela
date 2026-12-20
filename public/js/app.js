@@ -9,7 +9,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/13.1.0/firebase-firestore.js';
 import { VIATURAS_INICIAIS } from './viaturas-iniciais.js';
 import {
-  auth, db, estado, avisar, ouvir, $, mostrar, telaAtual, mensagem, traduzirErro, ehGestao, acompanha, SITUACOES, posto, POSTOS, CURSOS, PELOTOES, lotacao
+  auth, db, estado, avisar, ouvir, $, mostrar, telaAtual, mensagem, traduzirErro, ehGestao, acompanha, SITUACOES, posto, POSTOS, PELOTOES, VINCULOS, vinculoDe, dadosVinculo, lotacao, nomeMilitar, ms
 } from './nucleo.js';
 import { iniciarCautelas, pararCautelas, telasCautela } from './cautela.js';
 import { sincronizarMembros, pararClaviculario } from './claviculario.js';
@@ -53,9 +53,9 @@ function lerDados(form) {
   const d = {
     numero: String(form.numero.value || '').replace(/\D/g, ''),
     nomeGuerra: String(form.nomeGuerra.value || '').trim().replace(/\s+/g, ' '),
-    curso: form.curso.value
+    ...dadosVinculo(form.vinculo.value)
   };
-  // Oficial informa posto e função; cadete e aluno, turma e pelotão (só depois de confirmar o e-mail)
+  // Efetivo informa posto e função; cadete e aluno, turma e pelotão (só depois de confirmar o e-mail)
   if (d.curso === 'OFICIAL') {
     d.posto = form.posto.value;
     d.turma = String(form.turma.value || '').trim().replace(/\s+/g, ' ');
@@ -66,18 +66,19 @@ function lerDados(form) {
   return d;
 }
 
-// Oficial do quadro: posto e função. Cadete e aluno: turma e pelotão, escolhidos em lista.
+// Efetivo da EsFO ou da APMG: posto ou graduação e função. Cadete e aluno: turma e pelotão, escolhidos em lista.
 function ajustarCurso(form) {
-  const oficial = form.curso.value === 'OFICIAL';
+  const { curso } = dadosVinculo(form.vinculo.value);
+  const oficial = curso === 'OFICIAL';
   form.querySelectorAll('[data-so-oficial]').forEach((el) => { el.hidden = !oficial; });
   form.posto.required = oficial;
   if (!form.turmaId) return;
-  const aluno = !!form.curso.value && !oficial;
+  const aluno = !!curso && !oficial;
   form.querySelectorAll('[data-so-aluno]').forEach((el) => { el.hidden = !aluno; });
   if (!aluno) return;
-  form.turmaId.innerHTML = opcoesTurma(form.curso.value, form.turmaId.value);
+  form.turmaId.innerHTML = opcoesTurma(curso, form.turmaId.value);
   if (form.pelotao.options.length < 2) form.pelotao.innerHTML = opcoesPelotao();
-  form.querySelector('[data-sem-turma]').hidden = turmasAtivas(form.curso.value).length > 0;
+  form.querySelector('[data-sem-turma]').hidden = turmasAtivas(curso).length > 0;
 }
 ouvir('turmas', () => {
   ajustarCurso($('#form-completar'));
@@ -90,15 +91,15 @@ ouvir('turmas', () => {
 });
 ['#form-primeiro-acesso', '#form-completar'].forEach((sel) => {
   const f = document.querySelector(sel);
-  f?.curso.addEventListener('change', () => ajustarCurso(f));
+  f?.vinculo.addEventListener('change', () => ajustarCurso(f));
   f?.addEventListener('reset', () => setTimeout(() => ajustarCurso(f)));
 });
 
 function validarDados(d, completo) {
   if (!/^\d{1,10}$/.test(d.numero)) return 'Informe o número (somente dígitos).';
   if (d.nomeGuerra.length < 2 || d.nomeGuerra.length > 40) return 'Informe o nome de guerra.';
-  if (!Object.keys(CURSOS).includes(d.curso)) return 'Selecione o curso.';
-  if (d.curso === 'OFICIAL' && !POSTOS.includes(d.posto)) return 'Selecione o posto.';
+  if (!VINCULOS[vinculoDe(d)]) return 'Selecione o seu vínculo.';
+  if (d.curso === 'OFICIAL' && !POSTOS.includes(d.posto)) return 'Selecione o posto ou a graduação.';
   if (d.curso === 'OFICIAL') return d.turma.length < 1 || d.turma.length > 40 ? 'Informe a função ou seção.' : null;
   if (completo && !d.turmaId) return 'Selecione a turma.';
   if (completo && !PELOTOES.includes(d.pelotao)) return 'Selecione o pelotão.';
@@ -109,7 +110,7 @@ function preencher(form, d) {
   if (!d) return;
   form.numero.value = d.numero || '';
   form.nomeGuerra.value = d.nomeGuerra || '';
-  form.curso.value = d.curso || '';
+  form.vinculo.value = vinculoDe(d);
   form.posto.value = d.posto || '';
   form.turma.value = d.turma || '';
   ajustarCurso(form);
@@ -209,7 +210,7 @@ function mostrarFicha() {
   const dl = criar('dl', {},
     criar('dt', { texto: 'Nome de guerra' }), criar('dd', { texto: eu.nomeGuerra }),
     criar('dt', { texto: 'Número' }), criar('dd', { texto: eu.numero }),
-    criar('dt', { texto: eu.curso === 'OFICIAL' ? 'Posto e função' : 'Turma e pelotão' }), criar('dd', { texto: lotacao(eu) }),
+    criar('dt', { texto: eu.curso === 'OFICIAL' ? 'Posto e função' : 'Turma e pelotão' }), criar('dd', { texto: eu.curso === 'OFICIAL' ? `${posto(eu)} · ${lotacao(eu)}` : lotacao(eu) }),
     criar('dt', { texto: 'E-mail' }), criar('dd', { texto: eu.email })
   );
   $('#ficha-aguardando').replaceChildren(dl);
@@ -219,8 +220,8 @@ function textosInicio() {
   $('#saudacao').textContent = `Olá, ${posto(eu)} ${eu.nomeGuerra}`;
   $('#info-usuario').textContent =
     `${lotacao(eu)} · nº ${eu.numero} · ${PERFIS[eu.perfil] || eu.perfil}`;
-  const falta = eu.curso !== 'OFICIAL' && !eu.turmaId;
-  $('#resumo-dados').textContent = falta ? 'Informe sua turma e seu pelotão' : eu.curso === 'OFICIAL' ? 'Posto, função e e-mail' : 'Turma, pelotão e e-mail';
+  const falta = eu.curso === 'OFICIAL' ? !eu.orgao && 'Informe se você é da EsFO ou da APMG' : !eu.turmaId && 'Informe sua turma e seu pelotão';
+  $('#resumo-dados').textContent = falta || (eu.curso === 'OFICIAL' ? 'Posto, função e e-mail' : 'Turma, pelotão e e-mail');
 }
 
 function montarInicio() {
@@ -375,6 +376,7 @@ document.querySelectorAll('.aba').forEach((aba) => aba.addEventListener('click',
   renderizarLista();
 }));
 $('#busca-usuarios').addEventListener('input', renderizarLista);
+$('#filtro-vinculo').addEventListener('change', renderizarLista);
 
 function iniciarGestao() {
   pararColecao = onSnapshot(collection(db, 'usuarios'), (snap) => {
@@ -390,6 +392,11 @@ function iniciarGestao() {
 
 const categoria = (u) => (u.situacao === 'pendente' ? 'pendente' : u.situacao === 'ativo' ? 'ativo' : 'inativo');
 
+// O efetivo não sai com a turma: a cada 6 meses a gestão confirma quem continua (vale a data da última decisão)
+const REVISAO_MS = 182 * 864e5;
+const revisar = (u) => u.situacao === 'ativo' && u.curso === 'OFICIAL' && possoAlterar(u)
+  && !!(u.decididoEm || u.criadoEm) && Date.now() - ms(u.decididoEm || u.criadoEm) > REVISAO_MS;
+
 function atualizarContagens() {
   const cont = { pendente: 0, ativo: 0, inativo: 0 };
   usuarios.forEach((u) => { cont[categoria(u)]++; });
@@ -397,9 +404,11 @@ function atualizarContagens() {
   for (const k of Object.keys(cont)) $(`#cont-${k}`).textContent = cont[k] ? `(${cont[k]})` : '';
   const vencidas = turmasAtivas().filter(turmaVencida).length;
   $('#cont-turmas').textContent = vencidas ? `(${vencidas})` : '';
+  const rever = usuarios.filter(revisar).length;
   $('#resumo-gestao').textContent = [
     cont.pendente && `${cont.pendente} cadastro${cont.pendente > 1 ? 's' : ''} aguardando aprovação`,
-    vencidas && `${vencidas} turma${vencidas > 1 ? 's' : ''} na data de mudar de ano ou encerrar`
+    vencidas && `${vencidas} turma${vencidas > 1 ? 's' : ''} na data de mudar de ano ou encerrar`,
+    rever && `${rever} do efetivo para confirmar se continua${rever > 1 ? 'm' : ''}`
   ].filter(Boolean).join(' · ') || 'Aprovar cadastros, turmas e contas';
 }
 
@@ -436,19 +445,21 @@ async function decidir(u, situacao, perfil, textoOk) {
 }
 
 function renderizarLista() {
-  $('#busca-usuarios').hidden = filtro === 'turmas';
+  $('#busca-usuarios').hidden = $('#filtro-vinculo').hidden = filtro === 'turmas';
+  const vinculo = $('#filtro-vinculo').value;
   if (filtro === 'turmas') return renderizarTurmas($('#lista-usuarios'), usuarios);
   const termo = $('#busca-usuarios').value.trim().toLowerCase();
   const lista = usuarios
     .filter((u) => categoria(u) === filtro)
-    .filter((u) => !termo || [u.nomeGuerra, u.numero, lotacao(u), u.email]
+    .filter((u) => !vinculo || (vinculo === 'ALUNOS' ? u.curso !== 'OFICIAL' : vinculo === 'REVISAR' ? revisar(u) : vinculoDe(u) === vinculo))
+    .filter((u) => !termo || [nomeMilitar(u), u.numero, lotacao(u), u.email]
       .some((v) => String(v || '').toLowerCase().includes(termo)))
     .sort((a, b) => String(a.nomeGuerra).localeCompare(String(b.nomeGuerra), 'pt-BR'));
 
   const caixa = $('#lista-usuarios');
   if (!lista.length) {
     const vazio = { pendente: 'Nenhum cadastro aguardando aprovação.', ativo: 'Nenhum usuário ativo.', inativo: 'Nenhum usuário inativo.' };
-    return caixa.replaceChildren(criar('p', { class: 'vazio', texto: termo ? 'Nada encontrado.' : vazio[filtro] }));
+    return caixa.replaceChildren(criar('p', { class: 'vazio', texto: termo || vinculo ? 'Nada encontrado.' : vazio[filtro] }));
   }
   caixa.replaceChildren(...lista.map(itemUsuario));
 }
@@ -458,7 +469,7 @@ function itemUsuario(u) {
   const etiqueta = ehEu ? 'Você' : (u.situacao === 'recusado' ? 'Recusado' : u.situacao === 'desativado' ? 'Desativado' : PERFIS[u.perfil] || u.perfil);
   const item = criar('article', { class: 'item' },
     criar('div', { class: 'item-topo' },
-      criar('span', { class: 'item-nome', texto: u.nomeGuerra || '(sem nome)' }),
+      criar('span', { class: 'item-nome', texto: u.nomeGuerra ? nomeMilitar(u) : '(sem nome)' }),
       criar('span', { class: 'item-num', texto: `nº ${u.numero || '—'}` })
     ),
     criar('div', { class: 'item-det', texto: lotacao(u) }),
@@ -484,6 +495,11 @@ function itemUsuario(u) {
     );
   } else if (u.situacao === 'ativo') {
     const sel = seletorPerfil(u.perfil);
+    if (revisar(u)) {
+      item.append(criar('span', { class: 'selo s-bloqueada', texto: 'Confirmar se continua na unidade' }));
+      acoes.append(criar('button', { type: 'button', class: 'btn-acao aprovar', texto: 'Continua',
+        onclick: () => decidir(u, 'ativo', u.perfil, `${u.nomeGuerra} confirmado por mais 6 meses.`) }));
+    }
     acoes.append(
       sel,
       criar('button', { type: 'button', class: 'btn-acao', texto: 'Salvar perfil',
